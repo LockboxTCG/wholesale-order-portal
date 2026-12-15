@@ -4,6 +4,7 @@ const { normalizeName, VARIANT_BY_NAME } = require("./_variants");
 const { getStockByVariant } = require("./_inventory");
 const { requireEnv, buildEmail, getGmailAccessToken, gmailSend } = require("./_gmail");
 const { resolveCompany } = require("./_shopifyCompany");
+const { priceVendorItems } = require("./_vendor");
 
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
@@ -27,17 +28,17 @@ const DRAFT_ORDER_CREATE = `
   }
 `;
 
-async function sendNotificationEmail({ accessToken, customerName, contactName, customerEmail, newCustomer, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
+async function sendNotificationEmail({ accessToken, customerName, contactName, customerEmail, newCustomer, vendor, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
   const to = process.env.GMAIL_NOTIFY_TO || "management@lockboxtcg.com";
 
   const raw = buildEmail({
     to,
     from: to,
-    subject: `New wholesale order${newCustomer ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}`,
+    subject: `New ${vendor ? "vendor" : "wholesale"} order${newCustomer && !vendor ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}`,
     body: [
-      `${customerName} just submitted a ${tier} tier order (${fmt(netSubtotal)}).`,
+      `${customerName} just submitted a ${vendor ? "vendor" : tier + " tier"} order (${fmt(netSubtotal)}).`,
       ...(newCustomer
-        ? ["", "They are not in the customer directory. Contact: " + contactName + " <" + customerEmail + ">"]
+        ? ["", (vendor ? "Sent from the vendor portal." : "They are not in the customer directory.") + " Contact: " + contactName + " <" + customerEmail + ">"]
         : []),
       "",
       companyLine,
@@ -79,13 +80,13 @@ async function sendCustomerConfirmationEmail({ accessToken, customerEmail, month
   await gmailSend(accessToken, raw);
 }
 
-async function sendSlackNotification({ customerName, contactName, customerEmail, newCustomer, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
+async function sendSlackNotification({ customerName, contactName, customerEmail, newCustomer, vendor, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
   const webhookUrl = requireEnv("SLACK_WEBHOOK_URL");
 
   const text =
-    `*New wholesale order${newCustomer ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}*\n` +
-    (newCustomer ? `Not in the directory. Contact: ${contactName} <${customerEmail}>\n` : "") +
-    `Tier: ${tier} · Subtotal: ${fmt(netSubtotal)}\n` +
+    `*New ${vendor ? "vendor" : "wholesale"} order${newCustomer && !vendor ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}*\n` +
+    (newCustomer ? `${vendor ? "Contact" : "Not in the directory. Contact"}: ${contactName} <${customerEmail}>\n` : "") +
+    `${vendor ? "" : `Tier: ${tier} · `}Subtotal: ${fmt(netSubtotal)}\n` +
     `${companyLine}\n` +
     `<${adminUrl}|Review it in Shopify>`;
 
@@ -115,7 +116,8 @@ module.exports = async (req, res) => {
     }
   }
 
-  const { slug, customerName, customerEmail, contactName, companyName, newCustomer, monthLabel, tier, items, grossValue, netSubtotal, saved } = body || {};
+  const { slug, customerName, customerEmail, contactName, companyName, newCustomer, vendor, monthLabel } = body || {};
+  let { tier, items, grossValue, netSubtotal, saved } = body || {};
 
   if (!customerName || !Array.isArray(items)) {
     res.status(400).json({ ok: false, error: "Malformed order payload" });
@@ -125,10 +127,25 @@ module.exports = async (req, res) => {
   // The shared sign-up portal has no directory record behind it, so the
   // details typed into its form are all we have: require them, and make sure
   // the email is a single plain address before anything is sent to it.
-  const isNew = newCustomer === true;
+  const isVendor = vendor === true;
+  const isNew = newCustomer === true || isVendor;
   if (isNew && (!String(contactName || "").trim() || !EMAIL_RE.test(String(customerEmail || "").trim()))) {
     res.status(400).json({ ok: false, error: "Please enter your name and a valid email address." });
     return;
+  }
+
+  // Vendor orders have no minimum spend, only batches; prices come from the
+  // vendor list here, not from the browser.
+  if (isVendor) {
+    const checked = priceVendorItems(items);
+    if (checked.error) {
+      res.status(400).json({ ok: false, error: checked.error });
+      return;
+    }
+    tier = "Vendor";
+    items = checked.items;
+    grossValue = netSubtotal = checked.subtotal;
+    saved = 0;
   }
 
   // Re-check the same "below minimum" state the UI already computed and
@@ -170,14 +187,14 @@ module.exports = async (req, res) => {
 
   const buildNote = (companyLine) =>
     [
-      ...(isNew ? ["NEW CUSTOMER (not in the directory)", `Contact: ${String(contactName).trim()}`] : []),
+      ...(isNew ? [isVendor ? "VENDOR ORDER" : "NEW CUSTOMER (not in the directory)", `Contact: ${String(contactName).trim()}`] : []),
       `${customerName}${customerEmail ? " <" + customerEmail + ">" : ""}`,
       ...(companyLine ? [companyLine] : []),
       `Portal: ${slug || "(unknown)"}`,
       `Month: ${monthLabel || ""}`,
-      `Tier: ${tier}`,
+      ...(isVendor ? [] : [`Tier: ${tier}`]),
       `Subtotal: ${fmt(Number(netSubtotal) || 0)}`,
-      `Discount applied: ${fmt(Number(saved) || 0)} (list price ${fmt(Number(grossValue) || 0)})`
+      ...(isVendor ? [] : [`Discount applied: ${fmt(Number(saved) || 0)} (list price ${fmt(Number(grossValue) || 0)})`])
     ].join("\n");
 
   try {
@@ -255,7 +272,7 @@ module.exports = async (req, res) => {
 
     const baseInput = {
       lineItems,
-      tags: isNew ? ["wholesale-portal", "new-customer"] : ["wholesale-portal"]
+      tags: ["wholesale-portal", ...(isVendor ? ["vendor"] : isNew ? ["new-customer"] : [])]
     };
     const withCompany = () => ({
       ...baseInput,
@@ -315,6 +332,7 @@ module.exports = async (req, res) => {
       contactName: isNew ? String(contactName).trim() : "",
       customerEmail: isNew ? String(customerEmail).trim() : "",
       newCustomer: isNew,
+      vendor: isVendor,
       monthLabel,
       tier,
       netSubtotal: netSubtotalNum,

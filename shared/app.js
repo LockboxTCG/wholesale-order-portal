@@ -5,6 +5,9 @@
   const TIER_ORDER = ["Starter", "Growth", "Volume"];
   const TIER_THRESHOLDS = DATA.tierThresholds;
   const CATALOG = DATA.catalog;
+  // The vendor page: one price per product, no tiers or minimum spend, and
+  // each product is ordered in fixed batches (p.batch).
+  const VENDOR = Boolean(DATA.vendor);
 
   const fmt = (n) => "$" + n.toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -79,6 +82,7 @@
   };
 
   function resolveTier(grossValue) {
+    if (VENDOR) return "Vendor";
     // A portal can be pinned to one tier (priced that way from the first item).
     if (DATA.lockedTier) return DATA.lockedTier;
     if (grossValue >= TIER_THRESHOLDS.Volume) return "Volume";
@@ -127,6 +131,15 @@
 
   els.monthLabel.textContent = DATA.monthLabel;
 
+  if (VENDOR) {
+    document.title = "Lockbox TCG \u2014 Vendor Order";
+    document.getElementById("orderKind").textContent = "Vendor order";
+    document.getElementById("intakeLead").textContent = "Tell us who you are and we'll open the vendor order form.";
+    ["tierBar", "figureDiscount", "figureTier"].forEach((id) => {
+      document.getElementById(id).hidden = true;
+    });
+  }
+
   // rowRefs[key] = { totalEl, chipEls: { Starter, Growth, Volume }, msrp, tiers, name }
   const rowRefs = {};
 
@@ -150,7 +163,7 @@
       const key = ci + "-" + pi;
 
       const row = document.createElement("div");
-      row.className = "row";
+      row.className = VENDOR ? "row row--vendor" : "row";
 
       const nameBlock = document.createElement("div");
       nameBlock.className = "row__name";
@@ -178,7 +191,9 @@
       }
       const msrp = document.createElement("div");
       msrp.className = "row__msrp";
-      msrp.textContent = "MSRP " + fmt(p.msrp);
+      msrp.textContent = VENDOR
+        ? "Minimum " + p.batch + " " + p.unit + "s, in multiples of " + p.batch
+        : "MSRP " + fmt(p.msrp);
       const stockBadge = document.createElement("div");
       stockBadge.className = "stock-badge";
       stockBadge.hidden = true;
@@ -193,7 +208,15 @@
       const chips = document.createElement("div");
       chips.className = "row__chips";
       const chipEls = {};
-      TIER_ORDER.forEach((t) => {
+      if (VENDOR) {
+        const chip = document.createElement("div");
+        chip.className = "chip is-active";
+        chip.innerHTML = '<div class="chip__tier"></div><div class="chip__price"></div>';
+        chip.firstChild.textContent = "Per " + p.unit;
+        chip.lastChild.textContent = fmt(p.price);
+        chips.appendChild(chip);
+      }
+      (VENDOR ? [] : TIER_ORDER).forEach((t) => {
         const chip = document.createElement("div");
         chip.className = "chip";
 
@@ -235,7 +258,7 @@
       }
       input.addEventListener("input", (e) => {
         let v = Math.max(0, parseInt(e.target.value, 10) || 0);
-        const cap = capFor(p.name);
+        const cap = capFor(p.name, p.batch);
         if (cap !== null && v > cap) {
           v = cap;
           e.target.value = String(cap);
@@ -247,6 +270,7 @@
         render();
       });
       qtyWrap.appendChild(input);
+      if (VENDOR) addStepper(qtyWrap, input, key, p, stockNote);
 
       const total = document.createElement("div");
       total.className = "row__total";
@@ -258,7 +282,7 @@
       row.appendChild(total);
       inner.appendChild(row);
 
-      rowRefs[key] = { totalEl: total, chipEls, msrp: p.msrp, tiers: p.tiers, name: p.name, input, stockNote, stockBadge, row };
+      rowRefs[key] = { totalEl: total, chipEls, msrp: p.msrp, tiers: p.tiers, name: p.name, batch: p.batch || 1, input, stockNote, stockBadge, row };
     });
 
     card.appendChild(inner);
@@ -269,9 +293,52 @@
 
   // ---------- stock limits ----------
 
-  function capFor(name) {
+  // The most that can be ordered: the stock level, cut down to whole batches
+  // on the vendor page.
+  function capFor(name, batch) {
     const n = stock[normalizeName(name)];
-    return typeof n === "number" ? n : null;
+    if (typeof n !== "number") return null;
+    return batch ? n - (n % batch) : n;
+  }
+
+  // Vendor quantity box: minus and plus move one batch at a time, and a typed
+  // number that is not a full batch is rounded up to the next one.
+  function addStepper(wrap, input, key, p, stockNote) {
+    input.step = String(p.batch);
+    const set = (v) => {
+      const cap = capFor(p.name, p.batch);
+      v = Math.max(0, v);
+      if (cap !== null && v > cap) {
+        v = cap;
+        stockNote.textContent = cap ? "Only " + cap + " available" : "";
+      }
+      input.value = String(v);
+      state.qty[key] = v;
+      render();
+    };
+    const button = (label, text, direction) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "step";
+      b.textContent = text;
+      b.setAttribute("aria-label", label + " " + p.batch + " " + p.name);
+      b.addEventListener("click", () => {
+        stockNote.textContent = "";
+        const q = state.qty[key] || 0;
+        const n = direction > 0 ? Math.floor(q / p.batch) + 1 : Math.ceil(q / p.batch) - 1;
+        set(n * p.batch);
+      });
+      return b;
+    };
+    wrap.insertBefore(button("Remove", "\u2212", -1), input);
+    wrap.appendChild(button("Add", "+", 1));
+    input.addEventListener("change", () => {
+      const q = state.qty[key] || 0;
+      if (q % p.batch === 0) return;
+      const up = Math.ceil(q / p.batch) * p.batch;
+      stockNote.textContent = "Rounded up to " + up + " (sold in " + p.batch + "s)";
+      set(up);
+    });
   }
 
   // Apply the current stock to every row: sold-out items are disabled, and any
@@ -280,7 +347,10 @@
     let changed = false;
     Object.keys(rowRefs).forEach((key) => {
       const ref = rowRefs[key];
-      const cap = capFor(ref.name);
+      const cap = capFor(ref.name, VENDOR ? ref.batch : 0);
+      ref.row.querySelectorAll(".step").forEach((b) => {
+        b.disabled = cap === 0;
+      });
       if (cap === null) {
         ref.input.disabled = false;
         ref.input.removeAttribute("max");
@@ -458,6 +528,7 @@
           contactName: DATA.contactName || null,
           companyName: DATA.companyName || null,
           newCustomer: Boolean(DATA.intake),
+          vendor: VENDOR,
           monthLabel: DATA.monthLabel,
           tier,
           items,
@@ -543,7 +614,7 @@
   function showOrderBanner(order) {
     if (!els.orderBanner) return;
     els.orderBannerDetail.textContent =
-      formatWhen(order.at) + " · " + fmt(order.netSubtotal) + (order.tier ? " · " + order.tier + " tier" : "") +
+      formatWhen(order.at) + " · " + fmt(order.netSubtotal) + (order.tier && !VENDOR ? " · " + order.tier + " tier" : "") +
       ". We'll follow up by email with your invoice and timeline.";
     els.orderBanner.hidden = false;
   }
@@ -559,7 +630,7 @@
     const totals = document.createElement("div");
     totals.className = "order-totals";
     totals.appendChild(orderLine("Placed", formatWhen(order.at)));
-    if (order.tier) totals.appendChild(orderLine("Tier", order.tier));
+    if (order.tier && !VENDOR) totals.appendChild(orderLine("Tier", order.tier));
     if (order.saved > 0) totals.appendChild(orderLine("You saved", fmt(order.saved), "order-line--saving"));
     totals.appendChild(orderLine("Subtotal", fmt(order.netSubtotal), "order-line--total"));
     box.appendChild(totals);
@@ -631,7 +702,7 @@
       ref.totalEl.textContent = fmt(lineTotal);
       ref.totalEl.classList.toggle("is-zero", lineTotal === 0);
       TIER_ORDER.forEach((t) => {
-        ref.chipEls[t].classList.toggle("is-active", t === tier);
+        if (ref.chipEls[t]) ref.chipEls[t].classList.toggle("is-active", t === tier);
       });
     });
 
@@ -673,10 +744,14 @@
     els.footerTier.textContent = tier || "—";
 
     const belowMinimum = !tier || grossValue <= 0;
+    // Only possible while a vendor is still typing in a box.
+    const partBatch = VENDOR
+      ? rowRefs[Object.keys(rowRefs).find((k) => (state.qty[k] || 0) % rowRefs[k].batch !== 0)]
+      : null;
     // True while the cart is exactly what was just sent; changing any
     // quantity makes it a different order again.
     const alreadySent = state.submitted && cartSignature() === state.sentSignature;
-    els.submitBtn.disabled = belowMinimum || state.submitting || alreadySent;
+    els.submitBtn.disabled = belowMinimum || Boolean(partBatch) || state.submitting || alreadySent;
     if (els.submitLabel) {
       els.submitLabel.textContent = state.submitting ? "Sending…" : alreadySent ? "Order placed" : "Submit order";
     }
@@ -689,7 +764,9 @@
       els.submitNote.textContent = "Sending…";
     } else if (alreadySent) {
       els.submitNote.textContent = "Sent to LockboxTCG. Change your quantities to place another order.";
-    } else if (belowMinimum && DATA.lockedTier) {
+    } else if (partBatch) {
+      els.submitNote.textContent = partBatch.name + " is sold in batches of " + partBatch.batch;
+    } else if (belowMinimum && (DATA.lockedTier || VENDOR)) {
       els.submitNote.textContent = "Add items to place an order";
     } else if (belowMinimum) {
       els.submitNote.textContent = "Add at least $" + TIER_THRESHOLDS.Starter + " (MSRP) to submit an order";
@@ -791,7 +868,7 @@
         fetch("/api/new-customer", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug: DATA.slug, ...info, website: fTrap.value })
+          body: JSON.stringify({ slug: DATA.slug, ...info, vendor: VENDOR, website: fTrap.value })
         }).catch(() => {});
       }
     });

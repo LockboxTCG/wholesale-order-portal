@@ -580,6 +580,49 @@ input[type="number"]::-webkit-inner-spin-button {
   color: var(--text-strong);
 }
 
+/* ---------- Vendor page: one price and a batch stepper per row ---------- */
+
+.tierbar[hidden],
+.figure[hidden] {
+  display: none;
+}
+
+.row.row--vendor {
+  grid-template-columns: 1fr 120px 156px 116px;
+}
+
+.row--vendor .row__qty {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.row--vendor .row__qty input {
+  min-width: 0;
+  flex: 1;
+  -moz-appearance: textfield;
+}
+
+.row--vendor .row__qty input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+}
+
+.step {
+  flex: 0 0 40px;
+  min-height: 40px;
+  border: var(--stroke-thin) solid var(--brown-400);
+  border-radius: var(--radius-sm);
+  background: var(--gold-100);
+  color: var(--brown-700);
+  font: var(--fw-bold) 18px/1 var(--font-mono);
+  cursor: pointer;
+}
+
+.step:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
 /* ---------- Order summary bar ---------- */
 
 .footerbar {
@@ -1160,4 +1203,26 @@ input[type="number"]::-webkit-inner-spin-button {
   .feedback__actions { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
   .feedback__actions .btn { justify-content: center; white-space: nowrap; }
   .feedback__status { text-align: center; }
+}
+
+/* Vendor rows at each width (after the general rules so these win) */
+@media (min-width: 1100px) {
+  .row.row--vendor { grid-template-columns: 1fr 150px 180px 130px; }
+}
+
+@media (min-width: 1400px) {
+  .row.row--vendor { grid-template-columns: 1fr 200px 220px 160px; }
+}
+
+@media (max-width: 640px) {
+  .row.row--vendor {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto auto;
+  }
+
+  .row--vendor .row__name { grid-column: 1 / -1; grid-row: 1; }
+  .row--vendor .row__chips { grid-column: 1; grid-row: 2; }
+  .row--vendor .row__total { grid-column: 2; grid-row: 2; align-self: center; }
+  .row--vendor .row__qty { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; }
+  .step { flex-basis: 56px; min-height: 44px; }
 }

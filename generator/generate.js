@@ -11,6 +11,7 @@ const { parsePriceOverrides, applyPriceOverrides } = require("./lib/priceOverrid
 const { attachProductLinks } = require("./lib/productLinks");
 const { NEW_CUSTOMER_PORTAL } = require("./lib/newCustomerPortal");
 const { SPECIAL_PORTALS } = require("./lib/specialPortals");
+const { VENDOR_PORTAL, vendorCatalog } = require("./lib/vendorPortal");
 const { TEST_PORTALS } = require("./lib/testPortals");
 const { customerSlug } = require("./lib/slug");
 const { renderPage } = require("./lib/renderPage");
@@ -79,6 +80,8 @@ async function main() {
   customers.push(...SPECIAL_PORTALS.map((p) => ({ ...p })));
   console.log(`Added ${SPECIAL_PORTALS.length} special portal(s).`);
   console.log("Added the new-customer sign-up portal.");
+  customers.push({ ...VENDOR_PORTAL });
+  console.log("Added the vendor portal.");
 
   // Fail loudly on a slug collision (e.g. duplicate business names) rather
   // than silently letting two customers share one unlisted URL.
@@ -132,7 +135,7 @@ async function main() {
       }
     }
 
-    let customerCatalog = catalog;
+    let customerCatalog = c.vendor ? attachProductLinks(vendorCatalog()).catalog : catalog;
     if (c.priceOverridesRaw) {
       try {
         const overrides = parsePriceOverrides(c.priceOverridesRaw);
@@ -146,6 +149,7 @@ async function main() {
       customerName: c.businessName,
       customerEmail: c.contactEmail,
       intake: Boolean(c.intake),
+      vendor: Boolean(c.vendor),
       lockedTier: c.lockedTier,
       contactName: c.contactFirstName,
       companyName: c.shopifyCompany,

@@ -16,14 +16,14 @@
       <span class="customer-slot" id="customerSlot">Customer logo here</span>
     </div>
     <div class="order-meta">
-      <div class="order-meta__label">Monthly wholesale order</div>
+      <div class="order-meta__label" id="orderKind">Monthly wholesale order</div>
       <div class="order-meta__value" id="monthLabel"></div>
     </div>
   </div>
   <div class="gold-strap"></div>
 </header>
 
-<div class="tierbar">
+<div class="tierbar" id="tierBar">
   <div class="tierbar__inner">
     <span class="tier-badge" id="tierBadge">Below minimum</span>
 
@@ -70,11 +70,11 @@
         <div class="figure__label">Subtotal</div>
         <div class="figure__value" id="footerSubtotal">$0.00</div>
       </div>
-      <div class="figure">
+      <div class="figure" id="figureDiscount">
         <div class="figure__label">Discount applied</div>
         <div class="figure__value figure__value--gold" id="footerDiscount">$0.00</div>
       </div>
-      <div class="figure">
+      <div class="figure" id="figureTier">
         <div class="figure__label">Tier</div>
         <div class="figure__value figure__value--label" id="footerTier">&mdash;</div>
       </div>
@@ -110,7 +110,7 @@
     <div class="gold-strap"></div>
     <div class="order-modal__body">
       <h2 class="order-modal__title" id="intakeTitle">Welcome to Lockbox wholesale</h2>
-      <p class="order-modal__lead">Tell us who you are and we'll open this month's order form.</p>
+      <p class="order-modal__lead" id="intakeLead">Tell us who you are and we'll open this month's order form.</p>
       <div class="intake__fields">
         <label class="field">
           <span class="field__label">Your name</span>

@@ -31,7 +31,8 @@ module.exports = async (req, res) => {
     }
   }
 
-  const { name, email, company, website } = body || {};
+  const { name, email, company, vendor, website } = body || {};
+  const portal = vendor === true ? "vendor" : "new-customer";
 
   if (website) {
     res.status(200).json({ ok: true });
@@ -52,12 +53,14 @@ module.exports = async (req, res) => {
       to,
       from: to,
       replyTo: contact.email,
-      subject: `New wholesale sign-up: ${contact.company}`,
+      subject: `New ${vendor === true ? "vendor" : "wholesale"} sign-up: ${contact.company}`,
       body: [
-        `${contact.name} from ${contact.company} just opened the new-customer wholesale portal.`,
+        `${contact.name} from ${contact.company} just opened the ${portal} wholesale portal.`,
         `Email: ${contact.email}`,
         "",
-        "They are not in the customer directory yet. If they place an order it arrives as a draft order tagged new-customer. Add them to the directory to include them in the monthly emails."
+        vendor === true
+          ? "If they place an order it arrives as a draft order tagged vendor."
+          : "They are not in the customer directory yet. If they place an order it arrives as a draft order tagged new-customer. Add them to the directory to include them in the monthly emails."
       ].join("\n")
     });
     await gmailSend(await getGmailAccessToken(), raw);
@@ -72,8 +75,8 @@ module.exports = async (req, res) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text:
-          `*New wholesale sign-up: ${slackEscape(contact.company)}*\n` +
-          `${slackEscape(contact.name)} <${slackEscape(contact.email)}> opened the new-customer portal. Not in the directory yet.`
+          `*New ${vendor === true ? "vendor" : "wholesale"} sign-up: ${slackEscape(contact.company)}*\n` +
+          `${slackEscape(contact.name)} <${slackEscape(contact.email)}> opened the ${portal} portal.${vendor === true ? "" : " Not in the directory yet."}`
       })
     });
     if (!r.ok) throw new Error(await r.text());
