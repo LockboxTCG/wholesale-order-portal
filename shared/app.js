@@ -135,6 +135,7 @@
     document.title = "Lockbox TCG \u2014 Vendor Order";
     document.getElementById("orderKind").textContent = "Vendor order";
     document.getElementById("intakeLead").textContent = "Tell us who you are and we'll open the vendor order form.";
+    document.getElementById("intakeCompany").parentNode.querySelector(".field__label").textContent = "Vendor name";
     ["tierBar", "figureDiscount", "figureTier"].forEach((id) => {
       document.getElementById(id).hidden = true;
     });
@@ -846,7 +847,7 @@
       if (busy) return;
       const next = { name: fName.value.trim(), email: fEmail.value.trim(), company: fCompany.value.trim() };
       if (!next.name || !next.company) {
-        errorEl.textContent = "Please enter your name and your store or company.";
+        errorEl.textContent = "Please enter your name and your " + (VENDOR ? "vendor name." : "store or company.");
         return;
       }
       if (!EMAIL_RE.test(next.email)) {
