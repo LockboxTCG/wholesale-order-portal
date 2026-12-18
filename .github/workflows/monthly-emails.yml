@@ -18,6 +18,10 @@ on:
     # concurrency group below keeps runs from overlapping.
     - cron: "0 15-23 * * 1"
     - cron: "0 0-23 * * 2,3"
+    # One-time: the December send was missed on Dec 7, so it goes out Dec 19
+    # from 10:00 ET (15:00 UTC). Hourly in case GitHub starts late; the send
+    # script only sends once per month. Harmless to leave: never matches again.
+    - cron: "0 15-22 19 12 *"
     # One-time: the November send was moved to Nov 3 from 10:00 ET (15:00 UTC)
     # because the Nov 2 run never started. GitHub can start a scheduled run
     # hours late, so this fires hourly through the day; the send script only
