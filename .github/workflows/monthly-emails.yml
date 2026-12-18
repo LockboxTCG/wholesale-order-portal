@@ -10,6 +10,18 @@ on:
     # Monday" directly. A scheduled run always attempts both; on most
     # Mondays neither one does anything.
     - cron: "0 14 * * 1"
+    # Catch-up: GitHub often starts scheduled runs hours (sometimes a day)
+    # late, and a late run used to be read as the wrong day and skipped (the
+    # Dec 7 send and Dec 14 reminder never went out). These extra runs retry
+    # hourly through Monday and the two days after. The scripts only act
+    # inside the 9am-5pm Toronto window, only once per month, and the
+    # concurrency group below keeps runs from overlapping.
+    - cron: "0 15-23 * * 1"
+    - cron: "0 0-23 * * 2,3"
+    # One-time: the December send was missed on Dec 7, so it goes out Dec 19
+    # from 10:00 ET (15:00 UTC). Hourly in case GitHub starts late; the send
+    # script only sends once per month. Harmless to leave: never matches again.
+    - cron: "0 15-22 19 12 *"
     # One-time: the November send was moved to Nov 3 from 10:00 ET (15:00 UTC)
     # because the Nov 2 run never started. GitHub can start a scheduled run
     # hours late, so this fires hourly through the day; the send script only
@@ -108,6 +120,17 @@ jobs:
           GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+
+      - name: Commit reminder state
+        if: always() && (steps.mode.outputs.mode == 'remind' || steps.mode.outputs.mode == 'auto')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mkdir -p state
+          git add state/
+          git diff --cached --quiet && echo "Nothing to commit" || git commit -m "Record reminder state for $(date +%Y-%m)"
+          git pull --rebase origin main
+          git push
 
       - name: Send test email
         if: steps.mode.outputs.mode == 'test'

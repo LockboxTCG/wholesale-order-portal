@@ -12,17 +12,13 @@ const fs = require("fs");
 const path = require("path");
 
 const { getAccessToken, buildRawEmail, sendEmail } = require("./lib/gmailSend");
-const { isRemindDay, findStateKey } = require("./lib/emailSchedule");
+const { isRemindDay, isOneTimeRemindDate, findStateKey, monthKey } = require("./lib/emailSchedule");
 const { buildReminderSubject, buildReminderBody } = require("./lib/reminderEmail");
 const { sendInBatches } = require("./lib/batchSend");
 
 const ROOT = path.join(__dirname, "..");
 const BATCH_SIZE = 5;
 const BATCH_DELAY_MS = 10 * 60 * 1000;
-
-function monthKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
 
 async function main() {
   const now = new Date();
@@ -49,6 +45,17 @@ async function main() {
     );
   }
   if (key !== monthKey(now)) {
+    // Only the one-time Oct 12 transition reminder may reply to an earlier
+    // month's send. Any other month with no send of its own must not reply
+    // into last month's threads (that would tell customers "your December
+    // page is ready" inside a November conversation).
+    if (!isOneTimeRemindDate(now)) {
+      console.log(
+        `No ${monthKey(now)} monthly send is recorded (latest is ${key}), so there is nothing to remind. ` +
+          "Send the monthly email first; this month's reminder is skipped."
+      );
+      return;
+    }
     console.log(`No ${monthKey(now)} state file; replying to the ${key} send instead.`);
   }
   const statePath = path.join(stateDir, `${key}.json`);
@@ -56,7 +63,20 @@ async function main() {
   const slugs = Object.keys(state);
   console.log(`Loaded ${slugs.length} threads from ${statePath}.`);
 
-  const monthLabel = now.toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+  const monthLabel = now.toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "America/Toronto" });
+
+  // Record of who has already been reminded this month. Lets a catch-up run
+  // (or any re-run) skip everyone already done, so nobody gets two reminders.
+  const remindedPath = path.join(stateDir, `${monthKey(now)}.reminded.json`);
+  const reminded = fs.existsSync(remindedPath) ? JSON.parse(fs.readFileSync(remindedPath, "utf8")) : {};
+  const pending = process.env.FORCE ? slugs : slugs.filter((slug) => !reminded[slug]);
+  if (pending.length === 0) {
+    console.log(`Reminders for ${monthKey(now)} were already sent (${remindedPath}); nothing to do.`);
+    return;
+  }
+  function persistReminded() {
+    fs.writeFileSync(remindedPath, JSON.stringify(reminded, null, 2) + "\n");
+  }
 
   const accessToken = await getAccessToken({
     clientId: requireEnv("GMAIL_CLIENT_ID"),
@@ -66,10 +86,10 @@ async function main() {
   const from = process.env.GMAIL_SEND_FROM || "management@lockboxtcg.com";
 
   console.log(
-    `Sending to ${slugs.length} customers in batches of ${BATCH_SIZE}, ${BATCH_DELAY_MS / 60000} min apart…`
+    `Sending to ${pending.length} customers in batches of ${BATCH_SIZE}, ${BATCH_DELAY_MS / 60000} min apart…`
   );
 
-  await sendInBatches(slugs, {
+  await sendInBatches(pending, {
     batchSize: BATCH_SIZE,
     delayMs: BATCH_DELAY_MS,
     sendOne: async (slug) => {
@@ -87,6 +107,8 @@ async function main() {
       try {
         await sendEmail({ accessToken, raw, threadId: entry.threadId });
         console.log(`Reminded ${entry.businessName} <${entry.contactEmail}>`);
+        reminded[slug] = new Date().toISOString();
+        persistReminded();
       } catch (err) {
         console.error(`Failed to remind "${entry.businessName}" <${entry.contactEmail}>: ${err.message}`);
       }

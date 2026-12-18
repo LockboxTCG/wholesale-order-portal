@@ -15,7 +15,7 @@ const { VENDOR_PORTAL, vendorCatalog } = require("./lib/vendorPortal");
 const { TEST_PORTALS } = require("./lib/testPortals");
 const { customerSlug } = require("./lib/slug");
 const { renderPage } = require("./lib/renderPage");
-const { isSendDay } = require("./lib/emailSchedule");
+const { isSendDay, monthKey } = require("./lib/emailSchedule");
 
 const ROOT = path.join(__dirname, "..");
 const DEPLOY_DIR = path.join(ROOT, "deploy");
@@ -38,11 +38,24 @@ async function main() {
   // manual run (workflow_dispatch, or running this locally) always
   // proceeds regardless, since that's for on-demand testing/regeneration
   // after a sheet edit.
-  if (process.env.TRIGGER_EVENT === "schedule" && !isSendDay(new Date())) {
+  if (process.env.TRIGGER_EVENT === "schedule" && !isSendDay(new Date(), { ignoreHours: true })) {
     console.log(`Today is not a scheduled send day — skipping regeneration (event: ${process.env.TRIGGER_EVENT}).`);
     // No deploy/ directory gets created below when skipping, so the
     // workflow's later steps (manifest upload, Vercel deploy) need to know
     // to skip too rather than fail on a missing directory.
+    if (process.env.GITHUB_OUTPUT) {
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, "skipped=true\n");
+    }
+    return;
+  }
+
+  // Catch-up runs repeat hourly. Once this month's emails are sent the pages
+  // are already live, so a scheduled run has nothing left to do.
+  if (
+    process.env.TRIGGER_EVENT === "schedule" &&
+    fs.existsSync(path.join(ROOT, "state", "email-threads", `${monthKey(new Date())}.json`))
+  ) {
+    console.log("This month's emails were already sent - skipping regeneration.");
     if (process.env.GITHUB_OUTPUT) {
       fs.appendFileSync(process.env.GITHUB_OUTPUT, "skipped=true\n");
     }
@@ -105,7 +118,7 @@ async function main() {
   copyDir(path.join(ROOT, "api"), path.join(DEPLOY_DIR, "api"));
   fs.copyFileSync(path.join(ROOT, "vercel.deploy.package.json"), path.join(DEPLOY_DIR, "package.json"));
 
-  const monthLabel = new Date().toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+  const monthLabel = new Date().toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "America/Toronto" });
 
   const manifestRows = ["Business name,Slug,URL"];
 
