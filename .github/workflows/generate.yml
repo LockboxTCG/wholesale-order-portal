@@ -7,6 +7,11 @@ on:
     # this cycle's transition dates - see generator/lib/emailSchedule.js)
     # and no-ops otherwise, since cron can't express "Nth Monday" directly.
     - cron: "0 13 * * 1"
+    # Catch-up for late GitHub starts (see monthly-emails.yml). The script
+    # only regenerates on a send day (the scheduled Monday and the two days
+    # after) and skips once that month's emails are already sent.
+    - cron: "0 14-23 * * 1"
+    - cron: "0 0-13 * * 2,3"
   workflow_dispatch: {}
 
 jobs:

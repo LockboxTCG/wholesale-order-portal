@@ -20,7 +20,7 @@ const { loadAuth, getGrid } = require("./lib/sheets");
 const { parseCustomers } = require("./lib/parseCustomers");
 const { customerSlug } = require("./lib/slug");
 const { getAccessToken, buildRawEmail, sendEmail } = require("./lib/gmailSend");
-const { isSendDay } = require("./lib/emailSchedule");
+const { isSendDay, monthKey } = require("./lib/emailSchedule");
 const { rewriteEmailBody } = require("./lib/rewriteEmail");
 const { buildMonthlySubject, buildTokenizedBody, fillTokens } = require("./lib/monthlyEmail");
 const { sendInBatches } = require("./lib/batchSend");
@@ -29,10 +29,6 @@ const { WINDOW_DAYS, fetchRecentActivity, splitByActivity, describeRows } = requ
 const ROOT = path.join(__dirname, "..");
 const BATCH_SIZE = 5;
 const BATCH_DELAY_MS = 10 * 60 * 1000;
-
-function monthKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
 
 async function main() {
   const now = new Date();
@@ -81,7 +77,7 @@ async function main() {
   });
   const from = process.env.GMAIL_SEND_FROM || "management@lockboxtcg.com";
 
-  const monthLabel = now.toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+  const monthLabel = now.toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "America/Toronto" });
   const subject = buildMonthlySubject(monthLabel);
   const tokenizedBody = buildTokenizedBody();
 
