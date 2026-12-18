@@ -9,10 +9,24 @@ function buildMonthlySubject(monthLabel) {
   return `Your ${monthLabel} order page is ready`;
 }
 
-function buildTokenizedBody() {
+// True when `date` falls in December in Toronto time, so the holiday
+// greeting appears only in the December emails.
+function isHolidayMonth(date = new Date()) {
+  const month = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", month: "numeric" }).format(date);
+  return Number(month) === 12;
+}
+
+function buildTokenizedBody(date = new Date()) {
+  const holiday = isHolidayMonth(date);
   return [
     "Hi [[NAME]],",
     "",
+    ...(holiday
+      ? [
+          "Happy holidays from all of us at LockboxTCG! Thank you for your support this year, we truly appreciate it.",
+          ""
+        ]
+      : []),
     "Your [[MONTH]] ordering page for LockboxTCG is live:",
     "",
     "[[LINK]]",
@@ -21,6 +35,9 @@ function buildTokenizedBody() {
     "",
     "Reply here if you notice any incorrect products, pricing, or quantities on the page, or if you have questions about placing your order, product availability, or expected delivery timing. We’re happy to help.",
     "",
+    ...(holiday
+      ? ["Wishing you and your team a wonderful holiday season and a very happy new year!", ""]
+      : []),
     "Thanks,",
     "LockboxTCG",
     "management@lockboxtcg.com"
@@ -35,4 +52,4 @@ function fillTokens(template, { name, month, link, business }) {
     .split("[[BUSINESS]]").join(business);
 }
 
-module.exports = { buildMonthlySubject, buildTokenizedBody, fillTokens };
+module.exports = { isHolidayMonth, buildMonthlySubject, buildTokenizedBody, fillTokens };
