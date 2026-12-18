@@ -183,20 +183,25 @@ async function main() {
 
 // Tell Slack who was left out and why, so nobody wonders. Never blocks the send.
 async function notifySkipped(skipped, ordersChecked) {
-  const url = process.env.SLACK_WEBHOOK_URL;
-  if (!url) return;
+  const slackUrl = process.env.SLACK_WEBHOOK_URL;
+  const discordUrl = process.env.DISCORD_WEBHOOK_URL;
+  if (!slackUrl && !discordUrl) return;
   const lines = skipped.length
-    ? skipped.map((s) => `• ${s.customer.businessName} — ${describeRows(s.rows)}`).join("\n")
-    : "Nobody — no one in the directory had recent activity.";
-  const text =
-    `:email: *Monthly email: skipped ${skipped.length} customer(s)* with an order or draft order in the last ${WINDOW_DAYS} days\n` +
+    ? skipped.map((s) => `• ${s.customer.businessName} - ${describeRows(s.rows)}`).join("\n")
+    : "Nobody - no one in the directory had recent activity.";
+  const body =
+    `Monthly email: skipped ${skipped.length} customer(s) with an order or draft order in the last ${WINDOW_DAYS} days\n` +
     lines +
-    (ordersChecked ? "" : "\n_Plain Shopify orders couldn't be checked, only draft orders._");
-  try {
-    await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-  } catch (err) {
-    console.error("Could not post the skipped list to Slack:", err.message);
-  }
+    (ordersChecked ? "" : "\n(Plain Shopify orders couldn't be checked, only draft orders.)");
+  const post = async (url, payload, where) => {
+    try {
+      await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    } catch (err) {
+      console.error(`Could not post the skipped list to ${where}:`, err.message);
+    }
+  };
+  if (slackUrl) await post(slackUrl, { text: `:email: *${body.replace("\n", "*\n")}` }, "Slack");
+  if (discordUrl) await post(discordUrl, { content: `:email: **${body.replace("\n", "**\n")}` }, "Discord");
 }
 
 function requireEnv(name) {
