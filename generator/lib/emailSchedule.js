@@ -22,7 +22,7 @@
 const TRANSITION_FLOOR = new Date("2026-09-28T00:00:00Z");
 
 const TZ = "America/Toronto";
-const ONE_TIME_SEND_DATES = ["2026-09-28", "2026-11-03", "2026-12-19"];
+const ONE_TIME_SEND_DATES = ["2026-09-28", "2026-11-03", "2026-12-19", "2026-12-20"];
 const ONE_TIME_REMIND_DATES = ["2026-10-12"];
 // 2026-11-02 was the first Monday, but GitHub started the scheduled run
 // about 9 hours late, so the send was moved to the next morning on purpose
@@ -31,8 +31,10 @@ const SUPERSEDED_DATES = ["2026-10-05", "2026-10-19", "2026-11-02"];
 // A one-time send date that only opens at this UTC hour, so a late scheduled
 // run can't send it early. 15:00 UTC is 10:00 ET in winter time.
 // 2026-12-19 is the late December send (the Dec 7 run was missed), agreed with
-// the business to go out Saturday morning from 10:00 ET.
-const ONE_TIME_SEND_NOT_BEFORE_UTC_HOUR = { "2026-11-03": 15, "2026-12-19": 15 };
+// the business to go out Saturday morning from 10:00 ET. 2026-12-20 is a
+// fallback in case GitHub never starts a Saturday run; the send script only
+// sends once per month, so Sunday does nothing if Saturday already sent.
+const ONE_TIME_SEND_NOT_BEFORE_UTC_HOUR = { "2026-11-03": 15, "2026-12-19": 15, "2026-12-20": 15 };
 
 // Emails only go out between these Toronto-time hours, so a badly delayed
 // GitHub run never sends at night; it waits for the next morning's window.
