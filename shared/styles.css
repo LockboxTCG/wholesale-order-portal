@@ -623,6 +623,20 @@ input[type="number"]::-webkit-inner-spin-button {
   cursor: not-allowed;
 }
 
+/* ---------- US page: who it is for, under the header ---------- */
+
+.header__tagline {
+  margin: 0;
+  padding: 0 24px 14px;
+  text-align: center;
+  font: var(--fw-semibold) var(--fs-body-sm)/1.4 var(--font-body);
+  color: var(--brown-700);
+}
+
+.header__tagline[hidden] {
+  display: none;
+}
+
 /* ---------- Order summary bar ---------- */
 
 .footerbar {

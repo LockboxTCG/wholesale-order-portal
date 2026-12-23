@@ -28,7 +28,8 @@ module.exports = async (req, res) => {
       return json.data;
     };
 
-    const { stock: byVariant } = await getStockByVariant(gql, [...VARIANT_BY_NAME.values()]);
+    const region = req.query && req.query.region === "us" ? "us" : "";
+    const { stock: byVariant } = await getStockByVariant(gql, [...VARIANT_BY_NAME.values()], region);
     const stock = {};
     for (const [name, variantId] of VARIANT_BY_NAME) {
       stock[name] = byVariant.has(variantId) ? byVariant.get(variantId) : null;

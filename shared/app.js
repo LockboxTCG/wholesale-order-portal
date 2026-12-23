@@ -8,6 +8,9 @@
   // The vendor page: one price per product, no tiers or minimum spend, and
   // each product is ordered in fixed batches (p.batch).
   const VENDOR = Boolean(DATA.vendor);
+  // The US page: its own list and tiers, priced in USD, stock from the USA.
+  const US = DATA.region === "us";
+  const CURRENCY = US ? " USD" : "";
 
   const fmt = (n) => "$" + n.toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -130,6 +133,18 @@
   }
 
   els.monthLabel.textContent = DATA.monthLabel;
+
+  if (US) {
+    document.title = "Lockbox TCG \u2014 US Wholesale Portal";
+    document.getElementById("orderKind").textContent = "US wholesale order";
+    const tagline = document.getElementById("tagline");
+    tagline.textContent = "Wholesale portal for LGS and trading card stores based in the USA \u00b7 All prices in USD";
+    tagline.hidden = false;
+    document.getElementById("intakeLead").textContent =
+      "Wholesale ordering for LGS and trading card stores based in the USA. Tell us who you are to open the order form.";
+    document.getElementById("grossLabel").textContent = "Order value (USD)";
+    document.getElementById("subtotalLabel").textContent = "Subtotal (USD)";
+  }
 
   if (VENDOR) {
     document.title = "Lockbox TCG \u2014 Vendor Order";
@@ -392,7 +407,7 @@
 
   async function loadStock() {
     try {
-      const res = await fetch("/api/inventory", { cache: "no-store" });
+      const res = await fetch("/api/inventory" + (US ? "?region=us" : ""), { cache: "no-store" });
       const data = await res.json();
       if (res.ok && data.ok && data.stock) {
         stock = data.stock;
@@ -530,6 +545,7 @@
           companyName: DATA.companyName || null,
           newCustomer: Boolean(DATA.intake),
           vendor: VENDOR,
+          region: DATA.region,
           monthLabel: DATA.monthLabel,
           tier,
           items,
@@ -615,7 +631,7 @@
   function showOrderBanner(order) {
     if (!els.orderBanner) return;
     els.orderBannerDetail.textContent =
-      formatWhen(order.at) + " · " + fmt(order.netSubtotal) + (order.tier && !VENDOR ? " · " + order.tier + " tier" : "") +
+      formatWhen(order.at) + " · " + fmt(order.netSubtotal) + CURRENCY + (order.tier && !VENDOR ? " · " + order.tier + " tier" : "") +
       ". We'll follow up by email with your invoice and timeline.";
     els.orderBanner.hidden = false;
   }
@@ -633,7 +649,7 @@
     totals.appendChild(orderLine("Placed", formatWhen(order.at)));
     if (order.tier && !VENDOR) totals.appendChild(orderLine("Tier", order.tier));
     if (order.saved > 0) totals.appendChild(orderLine("You saved", fmt(order.saved), "order-line--saving"));
-    totals.appendChild(orderLine("Subtotal", fmt(order.netSubtotal), "order-line--total"));
+    totals.appendChild(orderLine("Subtotal", fmt(order.netSubtotal) + CURRENCY, "order-line--total"));
     box.appendChild(totals);
 
     lastFocus = document.activeElement;
@@ -770,7 +786,7 @@
     } else if (belowMinimum && (DATA.lockedTier || VENDOR)) {
       els.submitNote.textContent = "Add items to place an order";
     } else if (belowMinimum) {
-      els.submitNote.textContent = "Add at least $" + TIER_THRESHOLDS.Starter + " (MSRP) to submit an order";
+      els.submitNote.textContent = "Add at least $" + TIER_THRESHOLDS.Starter + CURRENCY + " (MSRP) to submit an order";
     } else {
       els.submitNote.textContent = "Sends your order straight to LockboxTCG";
     }
@@ -869,7 +885,7 @@
         fetch("/api/new-customer", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug: DATA.slug, ...info, vendor: VENDOR, website: fTrap.value })
+          body: JSON.stringify({ slug: DATA.slug, ...info, vendor: VENDOR, region: DATA.region, website: fTrap.value })
         }).catch(() => {});
       }
     });

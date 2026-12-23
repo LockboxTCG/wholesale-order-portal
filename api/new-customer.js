@@ -32,7 +32,7 @@ module.exports = async (req, res) => {
   }
 
   const { name, email, company, vendor, website } = body || {};
-  const portal = vendor === true ? "vendor" : "new-customer";
+  const portal = vendor === true ? "vendor" : (body || {}).region === "us" ? "US wholesale" : "new-customer";
 
   if (website) {
     res.status(200).json({ ok: true });

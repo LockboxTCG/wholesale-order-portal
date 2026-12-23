@@ -5,6 +5,7 @@ const { getStockByVariant } = require("./_inventory");
 const { requireEnv, buildEmail, getGmailAccessToken, gmailSend } = require("./_gmail");
 const { resolveCompany } = require("./_shopifyCompany");
 const { priceVendorItems } = require("./_vendor");
+const { priceUsItems } = require("./_us");
 
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
@@ -28,15 +29,15 @@ const DRAFT_ORDER_CREATE = `
   }
 `;
 
-async function sendNotificationEmail({ accessToken, customerName, contactName, customerEmail, newCustomer, vendor, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
+async function sendNotificationEmail({ accessToken, customerName, contactName, customerEmail, newCustomer, vendor, us, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
   const to = process.env.GMAIL_NOTIFY_TO || "management@lockboxtcg.com";
 
   const raw = buildEmail({
     to,
     from: to,
-    subject: `New ${vendor ? "vendor" : "wholesale"} order${newCustomer && !vendor ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}`,
+    subject: `New ${vendor ? "vendor" : us ? "US wholesale" : "wholesale"} order${newCustomer && !vendor ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}`,
     body: [
-      `${customerName} just submitted a ${vendor ? "vendor" : tier + " tier"} order (${fmt(netSubtotal)}).`,
+      `${customerName} just submitted a ${vendor ? "vendor" : tier + " tier"} order (${fmt(netSubtotal)}${us ? " USD" : ""}).`,
       ...(newCustomer
         ? ["", (vendor ? "Sent from the vendor portal." : "They are not in the customer directory.") + " Contact: " + contactName + " <" + customerEmail + ">"]
         : []),
@@ -50,7 +51,7 @@ async function sendNotificationEmail({ accessToken, customerName, contactName, c
   await gmailSend(accessToken, raw);
 }
 
-async function sendCustomerConfirmationEmail({ accessToken, customerEmail, monthLabel, items, netSubtotal }) {
+async function sendCustomerConfirmationEmail({ accessToken, customerEmail, us, monthLabel, items, netSubtotal }) {
   const from = process.env.GMAIL_SEND_FROM || "management@lockboxtcg.com";
 
   const orderLines = items
@@ -67,7 +68,7 @@ async function sendCustomerConfirmationEmail({ accessToken, customerEmail, month
       "Your order:",
       ...orderLines,
       "",
-      `Subtotal: ${fmt(netSubtotal)}`,
+      `Subtotal: ${fmt(netSubtotal)}${us ? " USD" : ""}`,
       "",
       "We'll follow up with an official invoice and an estimated fulfillment timeline as soon as possible. " +
         "Reply here if anything looks off or you have questions.",
@@ -80,13 +81,13 @@ async function sendCustomerConfirmationEmail({ accessToken, customerEmail, month
   await gmailSend(accessToken, raw);
 }
 
-async function sendSlackNotification({ customerName, contactName, customerEmail, newCustomer, vendor, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
+async function sendSlackNotification({ customerName, contactName, customerEmail, newCustomer, vendor, us, monthLabel, tier, netSubtotal, adminUrl, companyLine }) {
   const webhookUrl = requireEnv("SLACK_WEBHOOK_URL");
 
   const text =
-    `*New ${vendor ? "vendor" : "wholesale"} order${newCustomer && !vendor ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}*\n` +
+    `*New ${vendor ? "vendor" : us ? "US wholesale" : "wholesale"} order${newCustomer && !vendor ? " (new customer)" : ""} — ${customerName} — ${monthLabel || ""}*\n` +
     (newCustomer ? `${vendor ? "Contact" : "Not in the directory. Contact"}: ${contactName} <${customerEmail}>\n` : "") +
-    `${vendor ? "" : `Tier: ${tier} · `}Subtotal: ${fmt(netSubtotal)}\n` +
+    `${vendor ? "" : `Tier: ${tier} · `}Subtotal: ${fmt(netSubtotal)}${us ? " USD" : ""}\n` +
     `${companyLine}\n` +
     `<${adminUrl}|Review it in Shopify>`;
 
@@ -128,7 +129,9 @@ module.exports = async (req, res) => {
   // details typed into its form are all we have: require them, and make sure
   // the email is a single plain address before anything is sent to it.
   const isVendor = vendor === true;
-  const isNew = newCustomer === true || isVendor;
+  const isUs = !isVendor && (body || {}).region === "us";
+  const isNew = newCustomer === true || isVendor || isUs;
+  const currency = isUs ? "USD" : "CAD";
   if (isNew && (!String(contactName || "").trim() || !EMAIL_RE.test(String(customerEmail || "").trim()))) {
     res.status(400).json({ ok: false, error: "Please enter your name and a valid email address." });
     return;
@@ -146,6 +149,16 @@ module.exports = async (req, res) => {
     items = checked.items;
     grossValue = netSubtotal = checked.subtotal;
     saved = 0;
+  }
+
+  // US orders are repriced from the US list, which also enforces its minimum.
+  if (isUs) {
+    const checked = priceUsItems(items);
+    if (checked.error) {
+      res.status(400).json({ ok: false, error: checked.error });
+      return;
+    }
+    ({ tier, items, grossValue, netSubtotal, saved } = checked);
   }
 
   // Re-check the same "below minimum" state the UI already computed and
@@ -180,20 +193,20 @@ module.exports = async (req, res) => {
       quantity: qty,
       priceOverride: {
         amount: (Number(i.unitPrice) || 0).toFixed(2),
-        currencyCode: "CAD"
+        currencyCode: currency
       }
     });
   }
 
   const buildNote = (companyLine) =>
     [
-      ...(isNew ? [isVendor ? "VENDOR ORDER" : "NEW CUSTOMER (not in the directory)", `Contact: ${String(contactName).trim()}`] : []),
+      ...(isNew ? [isVendor ? "VENDOR ORDER" : isUs ? "US ORDER (prices in USD, marked tax exempt)" : "NEW CUSTOMER (not in the directory)", `Contact: ${String(contactName).trim()}`] : []),
       `${customerName}${customerEmail ? " <" + customerEmail + ">" : ""}`,
       ...(companyLine ? [companyLine] : []),
       `Portal: ${slug || "(unknown)"}`,
       `Month: ${monthLabel || ""}`,
       ...(isVendor ? [] : [`Tier: ${tier}`]),
-      `Subtotal: ${fmt(Number(netSubtotal) || 0)}`,
+      `Subtotal: ${fmt(Number(netSubtotal) || 0)}${isUs ? " USD" : ""}`,
       ...(isVendor ? [] : [`Discount applied: ${fmt(Number(saved) || 0)} (list price ${fmt(Number(grossValue) || 0)})`])
     ].join("\n");
 
@@ -223,7 +236,7 @@ module.exports = async (req, res) => {
     let stockWarning = "";
     let overStock = [];
     try {
-      const { stock, reservationsApplied } = await getStockByVariant(gql, lineItems.map((l) => l.variantId));
+      const { stock, reservationsApplied } = await getStockByVariant(gql, lineItems.map((l) => l.variantId), isUs ? "us" : "");
       if (!reservationsApplied) {
         stockWarning = "Stock was checked WITHOUT subtracting open draft orders (couldn't read them)";
       }
@@ -272,7 +285,9 @@ module.exports = async (req, res) => {
 
     const baseInput = {
       lineItems,
-      tags: ["wholesale-portal", ...(isVendor ? ["vendor"] : isNew ? ["new-customer"] : [])]
+      // US orders are billed in USD and are not charged Canadian sales tax.
+      ...(isUs ? { presentmentCurrencyCode: "USD", taxExempt: true } : {}),
+      tags: ["wholesale-portal", ...(isVendor ? ["vendor"] : isUs ? ["us", "new-customer"] : isNew ? ["new-customer"] : [])]
     };
     const withCompany = () => ({
       ...baseInput,
@@ -333,6 +348,7 @@ module.exports = async (req, res) => {
       customerEmail: isNew ? String(customerEmail).trim() : "",
       newCustomer: isNew,
       vendor: isVendor,
+      us: isUs,
       monthLabel,
       tier,
       netSubtotal: netSubtotalNum,
@@ -362,6 +378,7 @@ module.exports = async (req, res) => {
           await sendCustomerConfirmationEmail({
             accessToken: gmailAccessToken,
             customerEmail,
+            us: isUs,
             monthLabel,
             items,
             netSubtotal: netSubtotalNum
