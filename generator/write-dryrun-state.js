@@ -9,10 +9,10 @@
 // always named YYYY-MM.json (see monthKey() in send-monthly-emails.js).
 // Cleaned up by generator/cleanup-dryrun-state.js in the same workflow run.
 
-const fs = require("fs");
 const path = require("path");
 
 const { getAccessToken, buildRawEmail, sendEmail } = require("./lib/gmailSend");
+const { writeState } = require("./lib/threadState");
 const { rewriteEmailBody } = require("./lib/rewriteEmail");
 const { buildMonthlySubject, buildTokenizedBody, fillTokens } = require("./lib/monthlyEmail");
 
@@ -59,8 +59,7 @@ async function main() {
     }
   };
 
-  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-  fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
+  writeState(STATE_PATH, state, requireEnv("GMAIL_CLIENT_SECRET"));
   console.log(`Wrote ${STATE_PATH} (threadId ${sent.threadId}).`);
 }
 

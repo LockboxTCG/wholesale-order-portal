@@ -42,8 +42,8 @@ async function main() {
   if (process.env.TRIGGER_EVENT === "schedule" && !isSendDay(new Date(), { ignoreHours: true })) {
     console.log(`Today is not a scheduled send day — skipping regeneration (event: ${process.env.TRIGGER_EVENT}).`);
     // No deploy/ directory gets created below when skipping, so the
-    // workflow's later steps (manifest upload, Vercel deploy) need to know
-    // to skip too rather than fail on a missing directory.
+    // workflow's deploy step needs to know to skip too rather than fail on
+    // a missing directory.
     if (process.env.GITHUB_OUTPUT) {
       fs.appendFileSync(process.env.GITHUB_OUTPUT, "skipped=true\n");
     }
@@ -66,7 +66,6 @@ async function main() {
   const PRICING_SHEET_ID = requireEnv("PRICING_SHEET_ID");
   const CUSTOMER_SHEET_ID = requireEnv("CUSTOMER_SHEET_ID");
   const PORTAL_SLUG_SECRET = requireEnv("PORTAL_SLUG_SECRET");
-  const SITE_ORIGIN = process.env.SITE_ORIGIN || "https://wholesale.lockboxtcg.com";
 
   const auth = loadAuth();
   const sheets = google.sheets({ version: "v4", auth });
@@ -102,15 +101,18 @@ async function main() {
   // Fail loudly on a slug collision (e.g. duplicate business names) rather
   // than silently letting two customers share one unlisted URL.
   const seenSlugs = new Map();
-  for (const c of customers) {
+  for (const [i, c] of customers.entries()) {
+    // Workflow logs can be public: refer to customers by position, never by
+    // name, contact or slug.
+    c.logLabel = `page ${i + 1}`;
     const slug = customerSlug(c.businessName, PORTAL_SLUG_SECRET);
     if (seenSlugs.has(slug)) {
       throw new Error(
-        `Slug collision between "${seenSlugs.get(slug)}" and "${c.businessName}" — ` +
+        `Slug collision: ${seenSlugs.get(slug)} and ${c.logLabel} have the same business name — ` +
           "rename one of them in the customer directory sheet."
       );
     }
-    seenSlugs.set(slug, c.businessName);
+    seenSlugs.set(slug, c.logLabel);
     c.slug = slug;
   }
 
@@ -122,8 +124,6 @@ async function main() {
   fs.copyFileSync(path.join(ROOT, "vercel.deploy.package.json"), path.join(DEPLOY_DIR, "package.json"));
 
   const monthLabel = new Date().toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "America/Toronto" });
-
-  const manifestRows = ["Business name,Slug,URL"];
 
   for (const c of customers) {
     const customerDir = path.join(DEPLOY_DIR, "c", c.slug);
@@ -142,12 +142,10 @@ async function main() {
           fs.writeFileSync(path.join(customerDir, fileName), logo.buffer);
           logoPath = `/c/${c.slug}/${fileName}`;
         } else {
-          console.warn(
-            `Could not parse a Drive file ID out of the Logo URL for "${c.businessName}": ${c.logoUrl}`
-          );
+          console.warn(`Could not parse a Drive file ID out of the Logo URL for ${c.logLabel}.`);
         }
       } catch (err) {
-        console.warn(`Could not download logo for "${c.businessName}": ${err.message}`);
+        console.warn(`Could not download logo for ${c.logLabel}: ${err.message}`);
       }
     }
 
@@ -156,9 +154,9 @@ async function main() {
     if (c.priceOverridesRaw) {
       try {
         const overrides = parsePriceOverrides(c.priceOverridesRaw);
-        customerCatalog = applyPriceOverrides(catalog, overrides, c.businessName);
+        customerCatalog = applyPriceOverrides(catalog, overrides, c.logLabel);
       } catch (err) {
-        console.warn(`Skipping price overrides for "${c.businessName}": ${err.message}`);
+        console.warn(`Skipping price overrides for ${c.logLabel}: ${err.message}`);
       }
     }
 
@@ -179,11 +177,8 @@ async function main() {
     });
     fs.writeFileSync(path.join(customerDir, "index.html"), html);
 
-    manifestRows.push(`"${c.businessName.replace(/"/g, '""')}",${c.slug},${SITE_ORIGIN}/c/${c.slug}/`);
-    console.log(`Built ${c.businessName} → /c/${c.slug}/${logoPath ? "" : " (no logo)"}`);
+    console.log(`Built ${c.logLabel}${logoPath ? "" : " (no logo)"}`);
   }
-
-  fs.writeFileSync(path.join(DEPLOY_DIR, "_manifest.csv"), manifestRows.join("\n") + "\n");
 
   console.log(`\nDone. ${customers.length} customer pages written to ${DEPLOY_DIR}`);
 

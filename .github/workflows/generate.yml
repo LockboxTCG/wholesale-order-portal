@@ -37,13 +37,6 @@ jobs:
           CUSTOMER_SHEET_ID: ${{ vars.CUSTOMER_SHEET_ID }}
           SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
 
-      - name: Upload customer link manifest
-        if: steps.generate.outputs.skipped != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: customer-manifest
-          path: deploy/_manifest.csv
-
       - name: Deploy to Vercel
         if: steps.generate.outputs.skipped != 'true'
         run: |

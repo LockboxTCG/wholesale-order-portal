@@ -25,14 +25,14 @@ function parsePriceOverrides(raw) {
       const m = line.match(RULE_RE);
       if (!m) {
         throw new Error(
-          `Could not parse price override rule "${line}" (expected "<product name> = $<price>")`
+          `Could not parse one of the price override rules (expected "<product name> = $<price>")`
         );
       }
       return { prefix: m[1].trim(), price: parseFloat(m[2].replace(/,/g, "")) };
     });
 }
 
-function applyPriceOverrides(catalog, overrides, businessName) {
+function applyPriceOverrides(catalog, overrides, label) {
   if (!overrides.length) return catalog;
 
   const matchedPrefixes = new Set();
@@ -50,7 +50,7 @@ function applyPriceOverrides(catalog, overrides, businessName) {
   for (const o of overrides) {
     if (!matchedPrefixes.has(o.prefix)) {
       console.warn(
-        `Price override "${o.prefix} = $${o.price}" for "${businessName}" matched no products — ` +
+        `Price override "${o.prefix}" for ${label} matched no products — ` +
           "check the spelling against the pricing sheet's product names."
       );
     }
