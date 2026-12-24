@@ -88,9 +88,15 @@ In the repo's **Settings → Secrets and variables → Actions**:
 ### 5. First deploy
 
 In the repo, **Actions → Generate & deploy wholesale portal → Run workflow**.
-Once it finishes, check the run's artifacts for `customer-manifest` — that
-CSV has every customer's business name and portal URL. That's how you find
-the links to send out; nothing else surfaces them.
+To get the links to send out, run **Actions → Monthly customer emails → Run
+workflow** with mode `email-links`: it emails every business name and portal
+URL to management@lockboxtcg.com. Links are never written to the site, the
+workflow logs or a build artifact, because anyone who has one can open that
+customer's page.
+
+If links ever leak, replace the `PORTAL_SLUG_SECRET` secret with a new random
+string and run the generate workflow. Every link changes and the old ones stop
+working on the live site, so email customers their new links straight after.
 
 ## How it stays up to date
 

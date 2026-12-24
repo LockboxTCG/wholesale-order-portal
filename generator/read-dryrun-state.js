@@ -12,6 +12,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { getAccessToken, buildRawEmail, sendEmail } = require("./lib/gmailSend");
+const { readState } = require("./lib/threadState");
 const { buildReminderSubject, buildReminderBody } = require("./lib/reminderEmail");
 
 const ROOT = path.join(__dirname, "..");
@@ -24,7 +25,7 @@ async function main() {
       `${STATE_PATH} does not exist — run generator/write-dryrun-state.js (and commit it) first.`
     );
   }
-  const state = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
+  const state = readState(STATE_PATH, requireEnv("GMAIL_CLIENT_SECRET"));
   const slug = Object.keys(state)[0];
   const entry = state[slug];
   if (!entry) throw new Error(`${STATE_PATH} has no entries.`);

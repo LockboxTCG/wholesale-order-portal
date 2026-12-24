@@ -7,7 +7,7 @@
 // .github/workflows/monthly-emails.yml).
 //
 // Records each sent message's Gmail threadId + exact subject line to
-// state/email-threads/<YYYY-MM>.json, committed back to the repo — the
+// state/email-threads/<YYYY-MM>.json (encrypted), committed back to the repo — the
 // reminder script reads that file to reply into the same thread. Refuses
 // to run twice for the same month (guards against an accidental
 // double-send to every customer on a manual re-run) unless FORCE=1 is set.
@@ -24,6 +24,7 @@ const { isSendDay, monthKey } = require("./lib/emailSchedule");
 const { rewriteEmailBody } = require("./lib/rewriteEmail");
 const { buildMonthlySubject, buildTokenizedBody, fillTokens } = require("./lib/monthlyEmail");
 const { sendInBatches } = require("./lib/batchSend");
+const { writeState } = require("./lib/threadState");
 const { WINDOW_DAYS, fetchRecentActivity, splitByActivity, describeRows } = require("./lib/recentActivity");
 
 const ROOT = path.join(__dirname, "..");
@@ -97,13 +98,16 @@ async function main() {
   // issue, timeout) still leaves an accurate record of who was actually
   // emailed instead of losing it all.
   function persistState() {
-    fs.mkdirSync(path.dirname(statePath), { recursive: true });
-    fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\n");
+    writeState(statePath, state, requireEnv("GMAIL_CLIENT_SECRET"));
   }
+
+  // Workflow logs can be public, so they only get counts and positions in
+  // the directory. Names go to Slack/Discord.
+  customers.forEach((c, i) => (c.logLabel = `customer ${i + 1}`));
 
   const withEmail = customers.filter((c) => {
     if (!c.contactEmail) {
-      console.warn(`Skipping "${c.businessName}" — no contact email on file.`);
+      console.warn(`Skipping ${c.logLabel} — no contact email on file.`);
       return false;
     }
     return true;
@@ -128,14 +132,12 @@ async function main() {
     );
     const { send, skipped } = splitByActivity(withEmail, activity.activity, PORTAL_SLUG_SECRET);
     emailableCustomers = send;
-    for (const s of skipped) {
-      console.log(`Skipping "${s.customer.businessName}" — recent activity: ${describeRows(s.rows)}`);
-    }
+    console.log(`Skipping ${skipped.length} with recent activity.`);
     await notifySkipped(skipped, activity.ordersChecked);
   }
 
   if (process.env.DRY_RUN) {
-    console.log(`\nDRY RUN: would send to ${emailableCustomers.length}: ${emailableCustomers.map((c) => c.businessName).join(", ")}`);
+    console.log(`\nDRY RUN: would send to ${emailableCustomers.length}. Who would be skipped is in Slack/Discord.`);
     return;
   }
 
@@ -170,9 +172,9 @@ async function main() {
           subject
         };
         persistState();
-        console.log(`Sent to ${c.businessName} <${c.contactEmail}>`);
+        console.log(`Sent to ${c.logLabel}`);
       } catch (err) {
-        console.error(`Failed to send to "${c.businessName}" <${c.contactEmail}>: ${err.message}`);
+        console.error(`Failed to send to ${c.logLabel}: ${err.message}`);
       }
     }
   });
@@ -190,6 +192,7 @@ async function notifySkipped(skipped, ordersChecked) {
     ? skipped.map((s) => `• ${s.customer.businessName} - ${describeRows(s.rows)}`).join("\n")
     : "Nobody - no one in the directory had recent activity.";
   const body =
+    (process.env.DRY_RUN ? "PREVIEW, nothing sent. " : "") +
     `Monthly email: skipped ${skipped.length} customer(s) with an order or draft order in the last ${WINDOW_DAYS} days\n` +
     lines +
     (ordersChecked ? "" : "\n(Plain Shopify orders couldn't be checked, only draft orders.)");

@@ -15,6 +15,8 @@ const { getAccessToken, buildRawEmail, sendEmail } = require("./lib/gmailSend");
 const { isRemindDay, isOneTimeRemindDate, findStateKey, monthKey } = require("./lib/emailSchedule");
 const { buildReminderSubject, buildReminderBody } = require("./lib/reminderEmail");
 const { sendInBatches } = require("./lib/batchSend");
+const { customerSlug } = require("./lib/slug");
+const { readState, writeState } = require("./lib/threadState");
 
 const ROOT = path.join(__dirname, "..");
 const BATCH_SIZE = 5;
@@ -33,6 +35,7 @@ async function main() {
 
   const SITE_ORIGIN = process.env.SITE_ORIGIN || "https://wholesale.lockboxtcg.com";
   const PORTAL_SLUG_SECRET = requireEnv("PORTAL_SLUG_SECRET");
+  const STATE_SECRET = requireEnv("GMAIL_CLIENT_SECRET");
 
   const stateDir = path.join(ROOT, "state", "email-threads");
   const existing = fs.existsSync(stateDir)
@@ -59,7 +62,7 @@ async function main() {
     console.log(`No ${monthKey(now)} state file; replying to the ${key} send instead.`);
   }
   const statePath = path.join(stateDir, `${key}.json`);
-  const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  const state = readState(statePath, STATE_SECRET);
   const slugs = Object.keys(state);
   console.log(`Loaded ${slugs.length} threads from ${statePath}.`);
 
@@ -68,14 +71,14 @@ async function main() {
   // Record of who has already been reminded this month. Lets a catch-up run
   // (or any re-run) skip everyone already done, so nobody gets two reminders.
   const remindedPath = path.join(stateDir, `${monthKey(now)}.reminded.json`);
-  const reminded = fs.existsSync(remindedPath) ? JSON.parse(fs.readFileSync(remindedPath, "utf8")) : {};
+  const reminded = fs.existsSync(remindedPath) ? readState(remindedPath, STATE_SECRET) : {};
   const pending = process.env.FORCE ? slugs : slugs.filter((slug) => !reminded[slug]);
   if (pending.length === 0) {
     console.log(`Reminders for ${monthKey(now)} were already sent (${remindedPath}); nothing to do.`);
     return;
   }
   function persistReminded() {
-    fs.writeFileSync(remindedPath, JSON.stringify(reminded, null, 2) + "\n");
+    writeState(remindedPath, reminded, STATE_SECRET);
   }
 
   const accessToken = await getAccessToken({
@@ -94,7 +97,10 @@ async function main() {
     delayMs: BATCH_DELAY_MS,
     sendOne: async (slug) => {
       const entry = state[slug];
-      const url = `${SITE_ORIGIN}/c/${slug}/`;
+      // Recomputed, not taken from the state key: if PORTAL_SLUG_SECRET was
+      // replaced since the send, the recorded slug is a dead link.
+      const url = `${SITE_ORIGIN}/c/${customerSlug(entry.businessName, PORTAL_SLUG_SECRET)}/`;
+      const logLabel = `customer ${slugs.indexOf(slug) + 1}`;
       const firstName = entry.contactFirstName || "there";
 
       const raw = buildRawEmail({
@@ -106,11 +112,11 @@ async function main() {
 
       try {
         await sendEmail({ accessToken, raw, threadId: entry.threadId });
-        console.log(`Reminded ${entry.businessName} <${entry.contactEmail}>`);
+        console.log(`Reminded ${logLabel}`);
         reminded[slug] = new Date().toISOString();
         persistReminded();
       } catch (err) {
-        console.error(`Failed to remind "${entry.businessName}" <${entry.contactEmail}>: ${err.message}`);
+        console.error(`Failed to remind ${logLabel}: ${err.message}`);
       }
     }
   });
