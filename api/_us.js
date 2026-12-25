@@ -27,7 +27,7 @@ const US_CATALOG = [
       product("Standard Penny Sleeves (100 pcs)", 1.49, 1.04, 1.0, 0.96),
       product("Perfect-Fit Sleeves (100 pcs)", 2.75, 1.93, 1.86, 1.79),
       product("Toploader (25 pcs)", 3.99, 2.79, 2.69, 2.59),
-      product("Single Acrylic Display Case", 8, 7.2, 6.4, 6)
+      product("Single Acrylic Display Case", 7.5, 6.5, 5.9, 5.5)
     ]
   }
 ];
